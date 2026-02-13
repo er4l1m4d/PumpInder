@@ -71,10 +71,12 @@ GMAIL_CLIENT_SECRET=your_gmail_client_secret
 ### Twitter OAuth Setup
 1. Go to [Twitter Developer Portal](https://developer.twitter.com/en/portal/dashboard)
 2. Create a new app and enable OAuth 2.0 (Web App)
-3. In Supabase Dashboard → Authentication → Providers → X (Twitter), copy the **Callback URL** (usually `https://<project-ref>.supabase.co/auth/v1/callback`)
-4. In X Developer Portal → User authentication settings, add that exact Supabase callback URL to **Callback URI / Redirect URL**
+3. Add your app callback URL to X Developer Portal → User authentication settings → **Callback URI / Redirect URL**:
+   - Local: `http://localhost:3000/api/social-connect/twitter/callback`
+   - Production: `https://<your-domain>/api/social-connect/twitter/callback`
+4. If you also use Supabase social sign-in (`signInWithTwitter`), add the Supabase callback URL from Supabase Dashboard → Authentication → Providers → X (Twitter) as an additional callback URI (usually `https://<project-ref>.supabase.co/auth/v1/callback`)
 5. Copy the OAuth 2.0 Client ID and Client Secret to your environment variables
-6. For Vercel production, set `NEXT_PUBLIC_SITE_URL` to your deployed domain and add that domain under Supabase Authentication → URL Configuration
+6. For Vercel production, set both `NEXT_PUBLIC_BASE_URL` and `NEXT_PUBLIC_SITE_URL` to your deployed domain, and add that domain under Supabase Authentication → URL Configuration
 
 ### Gmail OAuth Setup
 1. Go to [Google Cloud Console](https://console.cloud.google.com/)
