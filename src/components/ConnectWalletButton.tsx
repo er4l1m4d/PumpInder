@@ -14,44 +14,59 @@ interface ConnectWalletButtonProps {
 }
 
 export function ConnectWalletButton({ balance: propBalance, onContinueSwiping }: ConnectWalletButtonProps) {
-  const { 
-    isConnected, 
-    connectionState, 
-    error, 
+  const {
+    isConnected,
+    connectionState,
+    error,
     isLoading,
-    connectWallet
+    unlockWallet,
   } = useWallet();
-  
+
   const { pinderBalance, isLoading: isBalanceLoading } = useBalance();
-  const { 
-    linkedAccounts, 
-    connectTwitter, 
+  const {
+    linkedAccounts,
+    connectTwitter,
     connectGmail,
     fetchLinkedAccounts,
   } = useSocialAuth();
-  
+
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState('');
 
   // Use real balance if wallet is connected, otherwise use prop balance
   const displayBalance = isConnected ? pinderBalance : (propBalance && propBalance > 0 ? propBalance : 0);
 
   const handleConnectWallet = async () => {
-    await connectWallet();
-    await fetchLinkedAccounts();
-    setShowWalletModal(false);
-    setShowAuthModal(true);
+    // `connectionState === 'locked'` indicates that an encrypted vault
+    // exists on this device; the user must enter their password to unlock.
+    if (connectionState === 'locked') {
+      if (!unlockPassword) {
+        setShowWalletModal(true);
+        return;
+      }
+      const ok = await unlockWallet(unlockPassword);
+      if (ok) {
+        await fetchLinkedAccounts();
+        setShowWalletModal(false);
+        setShowAuthModal(true);
+        setUnlockPassword('');
+      }
+      return;
+    }
+
+    // `wallet-not-created` flow opens the wallet creation modal elsewhere
+    // (onboarding); for now we just surface it.
+    setShowWalletModal(true);
   };
 
   const handleCreateWallet = () => {
-    // This would typically open a wallet creation flow
-    // For now, we'll simulate creating a wallet
     console.log('Create wallet flow would start here');
     setShowWalletModal(false);
   };
 
   const handleRetryConnection = () => {
-    handleConnectWallet();
+    void handleConnectWallet();
   };
 
   const handleConnectTwitter = async () => {
@@ -71,7 +86,6 @@ export function ConnectWalletButton({ balance: propBalance, onContinueSwiping }:
   };
 
   const handleSelectAccount = (account: SocialAccount) => {
-    // Account selected, allow continuing
     console.log('Selected account:', account);
     setShowAuthModal(false);
     onContinueSwiping?.();
@@ -85,9 +99,10 @@ export function ConnectWalletButton({ balance: propBalance, onContinueSwiping }:
 
     setShowAuthModal(true);
   };
+
   return (
     <>
-      <button 
+      <button
         type="button"
         className="btn-block flex items-center justify-between gap-4 px-5 py-2.5 text-xs uppercase tracking-[0.35em]"
         onClick={handleButtonClick}
@@ -109,6 +124,10 @@ export function ConnectWalletButton({ balance: propBalance, onContinueSwiping }:
                 Continue Swiping
               </span>
             </>
+          ) : connectionState === 'locked' ? (
+            <span className="text-[0.65rem] tracking-[0.4em] text-white">
+              {isLoading || isBalanceLoading ? 'Loading…' : 'Unlock Wallet'}
+            </span>
           ) : (
             <span className="text-[0.65rem] tracking-[0.4em] text-white">
               {isLoading || isBalanceLoading ? 'Loading…' : 'Connect Wallet'}
@@ -119,9 +138,17 @@ export function ConnectWalletButton({ balance: propBalance, onContinueSwiping }:
 
       <WalletConnectionModal
         isOpen={showWalletModal}
-        onClose={() => setShowWalletModal(false)}
+        onClose={() => {
+          setShowWalletModal(false);
+          setUnlockPassword('');
+        }}
         connectionState={connectionState}
         error={error}
+        unlockPassword={unlockPassword}
+        onUnlockPasswordChange={setUnlockPassword}
+        onUnlock={async () => {
+          await handleConnectWallet();
+        }}
         onConnectWallet={handleConnectWallet}
         onCreateWallet={handleCreateWallet}
         onRetryConnection={handleRetryConnection}

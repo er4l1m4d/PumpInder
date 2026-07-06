@@ -8,6 +8,9 @@ interface WalletConnectionModalProps {
   onClose: () => void;
   connectionState: WalletConnectionState;
   error: string | null;
+  unlockPassword?: string;
+  onUnlockPasswordChange?: (password: string) => void;
+  onUnlock?: () => void;
   onConnectWallet: () => Promise<void>;
   onCreateWallet: () => void;
   onRetryConnection: () => void;
@@ -60,6 +63,15 @@ const stateContent = {
     secondaryText: '',
     icon: AlertCircle
   },
+  'locked': {
+    title: 'Unlock Wallet',
+    description: 'Enter your wallet password to unlock your account.',
+    actionText: 'Unlock',
+    showAction: true,
+    showSecondary: false,
+    secondaryText: '',
+    icon: Wallet
+  },
   'connected': {
     title: 'Wallet Connected',
     description: 'Your wallet is now connected and ready to use.',
@@ -76,6 +88,9 @@ export function WalletConnectionModal({
   onClose,
   connectionState,
   error,
+  unlockPassword = '',
+  onUnlockPasswordChange,
+  onUnlock,
   onConnectWallet,
   onCreateWallet,
   onRetryConnection,
@@ -93,6 +108,9 @@ export function WalletConnectionModal({
         break;
       case 'wallet-not-created':
         onCreateWallet();
+        break;
+      case 'locked':
+        onUnlock?.();
         break;
       case 'connection-failed':
       case 'wallet-unavailable':
@@ -149,6 +167,31 @@ export function WalletConnectionModal({
               </div>
             )}
 
+            {connectionState === 'locked' && (
+              <div className="w-full">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Wallet Password
+                </label>
+                <input
+                  type="password"
+                  value={unlockPassword}
+                  onChange={(e) => onUnlockPasswordChange?.(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && unlockPassword && !isLoading) {
+                      onUnlock?.();
+                    }
+                  }}
+                  placeholder="Enter your wallet password"
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+                  disabled={isLoading}
+                  autoFocus
+                />
+                <p className="mt-2 text-xs text-gray-500">
+                  Your wallet is encrypted locally. Enter your password to unlock it.
+                </p>
+              </div>
+            )}
+
             {connectionState === 'connecting' && (
               <div className="w-full flex justify-center">
                 <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
@@ -162,7 +205,7 @@ export function WalletConnectionModal({
           {content.showAction && (
             <button
               onClick={handlePrimaryAction}
-              disabled={isLoading || connectionState === 'connecting'}
+              disabled={isLoading || connectionState === 'connecting' || (connectionState === 'locked' && !unlockPassword)}
               className="w-full py-3 px-4 bg-black text-white rounded-lg font-medium hover:bg-gray-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading || connectionState === 'connecting' ? 'Please wait...' : content.actionText}

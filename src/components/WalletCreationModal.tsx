@@ -2,11 +2,13 @@
 
 import { useState } from 'react';
 import { X, Copy, Eye, EyeOff, AlertTriangle, Wallet } from 'lucide-react';
-import { generateMnemonic } from 'bip39';
+import { generateMnemonic, mnemonicToSeedSync } from 'bip39';
 import { Keypair } from '@solana/web3.js';
 import { derivePath } from 'ed25519-hd-key';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
+
+const SOLANA_DERIVATION_PATH = "m/44'/501'/0'/0'";
 
 interface WalletCreationModalProps {
   isOpen: boolean;
@@ -33,10 +35,14 @@ export function WalletCreationModal({ isOpen, onClose, onSuccess }: WalletCreati
       const newMnemonic = generateMnemonic();
       setMnemonic(newMnemonic);
 
-      // Derive Solana keypair from mnemonic
-      const seed = await derivePath("m/44'/501'/0'/0'", newMnemonic);
-      const secretKey = seed.key;
-      const keypair = Keypair.fromSecretKey(secretKey);
+      // Derive Solana keypair from mnemonic (BIP44 derivation path).
+      // ed25519-hd-key returns the 32-byte SLIP-0010 extended-key seed;
+      // convert to a plain Uint8Array so Keypair.fromSeed behaves the same
+      // whether running in Node or jsdom.
+      const seed = mnemonicToSeedSync(newMnemonic);
+      const { key: derivedKey } = derivePath(SOLANA_DERIVATION_PATH, seed.toString('hex'));
+      const seedBytes = new Uint8Array(derivedKey.buffer, derivedKey.byteOffset, derivedKey.byteLength);
+      const keypair = Keypair.fromSeed(seedBytes);
       
       setPublicKey(keypair.publicKey.toBase58());
     } catch (err) {

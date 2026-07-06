@@ -125,6 +125,9 @@ export default function OnboardingPage() {
   const [walletInfo, setWalletInfo] = useState<WalletInfo | null>(null);
   const [isGeneratingWallet, setIsGeneratingWallet] = useState(false);
   const [hasCopiedPhrase, setHasCopiedPhrase] = useState(false);
+  const [walletPassword, setWalletPassword] = useState('');
+  const [walletPasswordConfirm, setWalletPasswordConfirm] = useState('');
+  const [walletPasswordError, setWalletPasswordError] = useState('');
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState('');
   const [backupError, setBackupError] = useState('');
@@ -207,6 +210,9 @@ export default function OnboardingPage() {
       setWalletInfo(null);
       setHasCopiedPhrase(false);
       setIsGeneratingWallet(false);
+      setWalletPassword('');
+      setWalletPasswordConfirm('');
+      setWalletPasswordError('');
       setBackupPassword('');
       setBackupPasswordConfirm('');
       setBackupError('');
@@ -412,24 +418,53 @@ export default function OnboardingPage() {
     }
   }, [walletInfo]);
 
+  const persistAndSaveWallet = useCallback(async (wallet: WalletInfo) => {
+    if (!wallet) return;
+    if (walletPassword.length < 8) {
+      setWalletPasswordError('Password must be at least 8 characters.');
+      return;
+    }
+    if (walletPassword !== walletPasswordConfirm) {
+      setWalletPasswordError('Passwords do not match.');
+      return;
+    }
+
+    try {
+      await saveWallet(wallet, walletPassword);
+      setWalletPasswordError('');
+    } catch (error) {
+      console.error('Unable to save wallet', error);
+      setWalletPasswordError(
+        error instanceof Error ? error.message : 'Failed to encrypt wallet',
+      );
+    }
+  }, [saveWallet, walletPassword, walletPasswordConfirm]);
+
   const handleSkipWallet = useCallback(() => {
-    // Generate and save wallet silently for later access
+    // Without a wallet password we cannot persist the secret phrase safely.
+    // Force the user to either pick a password or skip creating a wallet at all.
+    if (walletPassword.length < 8 || walletPassword !== walletPasswordConfirm) {
+      setWalletPasswordError(
+        'Pick an 8+ character wallet password before skipping the recovery phrase.',
+      );
+      return;
+    }
     try {
       const mnemonic = generateMnemonic();
       const generatedWallet = createWallet(mnemonic);
-      saveWallet(generatedWallet);
+      void persistAndSaveWallet(generatedWallet);
     } catch (error) {
       console.error('Unable to generate wallet silently', error);
     }
     completeOnboarding();
-  }, [createWallet, saveWallet, completeOnboarding]);
+  }, [createWallet, persistAndSaveWallet, completeOnboarding, walletPassword, walletPasswordConfirm]);
 
-  const handleWalletContinue = useCallback(() => {
+  const handleWalletContinue = useCallback(async () => {
     if (walletInfo) {
-      saveWallet(walletInfo);
+      await persistAndSaveWallet(walletInfo);
     }
     completeOnboarding();
-  }, [walletInfo, saveWallet, completeOnboarding]);
+  }, [walletInfo, persistAndSaveWallet, completeOnboarding]);
 
   const handleSaveEncryptedBackup = useCallback(async () => {
     if (!walletInfo) return;
@@ -888,6 +923,34 @@ export default function OnboardingPage() {
                       </button>
                     </>
                   )}
+                </div>
+                <div className="wallet-backup-panel">
+                  <h3 className="display-font text-2xl tracking-[0.2em]">Wallet password</h3>
+                  <p className="ui-font text-sm text-ink-secondary">
+                    Set a password to encrypt your wallet on this device. You&apos;ll enter it each session to unlock likes, superlikes, and tips.
+                  </p>
+                  <div className="wallet-backup__inputs">
+                    <label className="ui-font text-xs" htmlFor="wallet-password">Wallet password</label>
+                    <input
+                      id="wallet-password"
+                      type="password"
+                      value={walletPassword}
+                      onChange={(event) => setWalletPassword(event.target.value)}
+                      className="wallet-backup__input"
+                      placeholder="At least 8 characters"
+                      autoComplete="new-password"
+                    />
+                    <label className="ui-font text-xs" htmlFor="wallet-password-confirm">Confirm wallet password</label>
+                    <input
+                      id="wallet-password-confirm"
+                      type="password"
+                      value={walletPasswordConfirm}
+                      onChange={(event) => setWalletPasswordConfirm(event.target.value)}
+                      className="wallet-backup__input"
+                      autoComplete="new-password"
+                    />
+                  </div>
+                  {walletPasswordError && <p className="wallet-backup__error">{walletPasswordError}</p>}
                 </div>
                 <div className="wallet-modal__actions">
                   <button

@@ -23,22 +23,28 @@ export default function AuthCallback() {
         }
 
         if (data.session) {
-          // Create or update social account record
           const user = data.session.user;
           const provider = user.app_metadata?.provider;
-          
+
           if (provider && (provider === 'google' || provider === 'twitter')) {
+            const providerUserId =
+              (user.user_metadata?.provider_id as string | undefined) ??
+              (user.user_metadata?.sub as string | undefined) ??
+              user.id;
+
             const socialAccountData = {
               user_id: user.id,
-              provider: provider,
-              provider_user_id: user.id,
-              email: user.email,
-              username: user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split('@')[0],
-              avatar_url: user.user_metadata?.avatar_url,
-              verified: user.email_confirmed_at ? true : false,
+              provider,
+              provider_user_id: providerUserId,
+              handle:
+                user.user_metadata?.full_name ??
+                user.user_metadata?.name ??
+                user.email?.split('@')[0] ??
+                null,
+              email: user.email ?? null,
+              verified: Boolean(user.email_confirmed_at),
             };
 
-            // Upsert social account
             const { error: socialError } = await supabase
               .from('social_accounts')
               .upsert(socialAccountData, {
@@ -50,15 +56,13 @@ export default function AuthCallback() {
             }
           }
 
-          // Refresh profile data
           await refreshProfile();
-          
-          // Redirect based on profile completion
+
           const { data: profile } = await supabase
             .from('profiles')
             .select('id')
             .eq('id', user.id)
-            .single();
+            .maybeSingle();
 
           if (profile) {
             router.push('/swipe');

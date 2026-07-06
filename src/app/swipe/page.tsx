@@ -319,9 +319,7 @@ export default function SwipePage() {
   const cardAnimationClass = cardAnimation ? `swipe-card--animate-${cardAnimation}` : '';
 
   const handleApplyFilters = () => {
-    setAppliedFilters((prev) => ({
-      ...prev,
-    }));
+    setAppliedFilters({ ...draftFilters });
     setActiveIndex(0);
     setNotifications((prev) =>
       prev.map((item) =>

@@ -1,9 +1,18 @@
-export const SERVICE_FEE_WALLET = '8WaYVh1TgZhf3gNhx57GpxDU77paM1YZTxZ1QQyUuU6p' as const;
+const DEFAULT_SERVICE_FEE_WALLET =
+  '8WaYVh1TgZhf3gNhx57GpxDU77paM1YZTxZ1QQyUuU6p';
+
+export const SERVICE_FEE_WALLET: string =
+  process.env.NEXT_PUBLIC_SERVICE_FEE_WALLET?.trim() ||
+  DEFAULT_SERVICE_FEE_WALLET;
 
 export const TOKEN_MINTS = {
-  USDC: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC (Solana)
-  USDT: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT (Solana)
-  PINDER: '', // TODO: Add $PINDER mint address when available
+  USDC:
+    process.env.NEXT_PUBLIC_TOKEN_MINT_USDC?.trim() ||
+    'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  USDT:
+    process.env.NEXT_PUBLIC_TOKEN_MINT_USDT?.trim() ||
+    'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+  PINDER: process.env.NEXT_PUBLIC_TOKEN_MINT_PINDER?.trim() ?? '',
 } as const;
 
 export const TOKEN_DECIMALS = {

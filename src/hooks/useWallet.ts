@@ -1,22 +1,31 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Keypair } from '@solana/web3.js';
 import { mnemonicToSeedSync } from 'bip39';
 import { derivePath } from 'ed25519-hd-key';
+import {
+  encryptSecretJson,
+  decryptSecretJson,
+  storeWalletVault,
+  loadWalletVault,
+  hasWalletVault,
+  clearWalletVault,
+} from '@/utils/phraseVault';
 
 export interface WalletInfo {
   publicKey: string;
   secretPhrase: string;
 }
 
-export type WalletConnectionState = 
-  | 'disconnected' 
-  | 'connecting' 
-  | 'connected' 
-  | 'wallet-not-created' 
-  | 'connection-failed' 
-  | 'wallet-unavailable';
+export type WalletConnectionState =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'wallet-not-created'
+  | 'connection-failed'
+  | 'wallet-unavailable'
+  | 'locked';
 
 export interface WalletState {
   wallet: WalletInfo | null;
@@ -31,105 +40,144 @@ export function useWallet() {
   const [connectionState, setConnectionState] = useState<WalletConnectionState>('disconnected');
   const [error, setError] = useState<string | null>(null);
 
-  // Load wallet from localStorage on mount
+  // On mount we do NOT decrypt anything. We only discover whether an encrypted
+  // vault exists. The plaintext passphrase only enters memory after an explicit
+  // unlock attempt.
   useEffect(() => {
-    const loadWallet = () => {
+    const discoverWallet = () => {
       try {
-        const savedWallet = localStorage.getItem('pinder_wallet');
-        if (savedWallet) {
-          const walletData = JSON.parse(savedWallet);
-          setWallet(walletData);
-          setConnectionState('connected');
+        if (hasWalletVault()) {
+          setConnectionState('locked');
+        } else if (typeof localStorage !== 'undefined' && localStorage.getItem('pinder_wallet')) {
+          // Legacy plaintext wallet from an older build. Force the user to
+          // re-create it under the encrypted format.
+          localStorage.removeItem('pinder_wallet');
+          setConnectionState('wallet-not-created');
         } else {
           setConnectionState('wallet-not-created');
         }
       } catch (loadError) {
-        console.error('Error loading wallet:', loadError);
+        console.error('Error discovering wallet:', loadError);
         setError('Failed to load wallet data');
         setConnectionState('wallet-unavailable');
-        localStorage.removeItem('pinder_wallet');
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem('pinder_wallet');
+          clearWalletVault();
+        }
       } finally {
         setIsLoading(false);
       }
     };
 
-    // Use setTimeout to avoid synchronous state updates
-    setTimeout(loadWallet, 0);
+    setTimeout(discoverWallet, 0);
   }, []);
 
-  const connectWallet = async (): Promise<boolean> => {
-    if (wallet) {
-      setConnectionState('connected');
-      return true;
-    }
+  const connectWallet = useCallback(async (): Promise<boolean> => {
+    // The new wallet shape requires a password to unlock. Flow-stoppers from
+    // older call-sites that invoke connectWallet without a password should
+    // surface a clear error.
+    setError('connectWallet() now requires a password. Use unlockWallet(password).');
+    setConnectionState('connection-failed');
+    return false;
+  }, []);
 
+  const unlockWallet = useCallback(async (password: string): Promise<boolean> => {
     setConnectionState('connecting');
     setError(null);
 
     try {
-      const savedWallet = localStorage.getItem('pinder_wallet');
-      if (!savedWallet) {
+      const envelope = loadWalletVault();
+      if (!envelope) {
         setConnectionState('wallet-not-created');
         return false;
       }
 
-      const walletData = JSON.parse(savedWallet);
-      setWallet(walletData);
+      const info = await decryptSecretJson<WalletInfo>(envelope, password);
+      if (!info.publicKey || !info.secretPhrase) {
+        throw new Error('Decrypted wallet is missing required fields');
+      }
+
+      setWallet(info);
       setConnectionState('connected');
       return true;
-    } catch (connectError) {
-      console.error('Error connecting wallet:', connectError);
-      setError('Failed to connect wallet');
-      setConnectionState('connection-failed');
+    } catch (unlockError) {
+      console.error('Failed to unlock wallet:', unlockError);
+      setError('Incorrect password or corrupted wallet vault');
+      setConnectionState('locked');
       return false;
     }
-  };
+  }, []);
 
-  const disconnectWallet = () => {
-    setConnectionState('disconnected');
+  const disconnectWallet = useCallback(() => {
+    setWallet(null);
+    setConnectionState('locked');
     setError(null);
-  };
+  }, []);
 
-  const createWallet = (mnemonic: string): WalletInfo => {
+  const createWallet = useCallback((mnemonic: string): WalletInfo => {
     const seed = mnemonicToSeedSync(mnemonic);
     const derivationPath = "m/44'/501'/0'/0'";
-    const derivedKey = derivePath(derivationPath, seed.toString('hex')).key;
-    const keypair = Keypair.fromSeed(derivedKey);
-    
+    const { key: derivedKey } = derivePath(derivationPath, seed.toString('hex'));
+    const seedBytes = new Uint8Array(
+      derivedKey.buffer,
+      derivedKey.byteOffset,
+      derivedKey.byteLength,
+    );
+    const keypair = Keypair.fromSeed(seedBytes);
+
     return {
       publicKey: keypair.publicKey.toBase58(),
-      secretPhrase: mnemonic
+      secretPhrase: mnemonic,
     };
-  };
+  }, []);
 
-  const saveWallet = (walletData: WalletInfo) => {
+  // Persist the wallet as an encrypted envelope. The plaintext mnemonic is
+  // never written to localStorage.
+  const saveWallet = useCallback(async (
+    walletData: WalletInfo,
+    password: string,
+  ): Promise<void> => {
+    if (!password || password.length < 8) {
+      throw new Error('Password must be at least 8 characters');
+    }
+
+    const envelope = await encryptSecretJson<WalletInfo>(walletData, password);
+    storeWalletVault(envelope);
+
     setWallet(walletData);
     setConnectionState('connected');
     setError(null);
-    localStorage.setItem('pinder_wallet', JSON.stringify(walletData));
-  };
+  }, []);
 
-  const clearWallet = () => {
+  const clearWallet = useCallback(() => {
     setWallet(null);
     setConnectionState('wallet-not-created');
     setError(null);
-    localStorage.removeItem('pinder_wallet');
-  };
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem('pinder_wallet');
+    }
+    clearWalletVault();
+  }, []);
 
-  const getKeypair = (): Keypair | null => {
+  const getKeypair = useCallback((): Keypair | null => {
     if (!wallet) return null;
-    
+
     try {
       const seed = mnemonicToSeedSync(wallet.secretPhrase);
       const derivationPath = "m/44'/501'/0'/0'";
-      const derivedKey = derivePath(derivationPath, seed.toString('hex')).key;
-      return Keypair.fromSeed(derivedKey);
+      const { key: derivedKey } = derivePath(derivationPath, seed.toString('hex'));
+      const seedBytes = new Uint8Array(
+        derivedKey.buffer,
+        derivedKey.byteOffset,
+        derivedKey.byteLength,
+      );
+      return Keypair.fromSeed(seedBytes);
     } catch (error) {
       console.error('Error deriving keypair:', error);
       setError('Failed to derive keypair');
       return null;
     }
-  };
+  }, [wallet]);
 
   return {
     wallet,
@@ -140,9 +188,10 @@ export function useWallet() {
     saveWallet,
     clearWallet,
     connectWallet,
+    unlockWallet,
     disconnectWallet,
     getKeypair,
-    hasWallet: !!wallet,
-    isConnected: connectionState === 'connected'
+    hasWallet: hasWalletVault(),
+    isConnected: connectionState === 'connected',
   };
 }
